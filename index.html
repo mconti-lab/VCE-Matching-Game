@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Job Matchmaker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <style>
+    @keyframes shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(2px); } 30%, 50%, 70% { transform: translateX(-4px); } 40%, 60% { transform: translateX(4px); } }
+    .animate-shake { animation: shake 0.45s linear; }
+  </style>
+</head>
+<body class="bg-slate-50 min-h-screen">
+  <div class="mx-auto max-w-6xl p-4 sm:p-6">
+    <header class="mb-4 flex flex-wrap items-center justify-between gap-3" id="header"></header>
+
+    <section id="help" class="mb-5 rounded-2xl border bg-white p-4 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="text-sm text-gray-700">
+          <strong>How to play:</strong> Click a <em>person</em> to select them, then click a matching <em>job</em> to place them.
+          Correct = points and streak; wrong = small penalty. The board is locked until you press <strong>Start</strong>.
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="shufflePeople" class="rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-gray-50">Shuffle people</button>
+          <button id="clearSelection" class="rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-gray-50">Clear selection</button>
+        </div>
+      </div>
+      <div id="lockedNotice" class="mt-3 hidden rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+        ⏱ Press <span class="font-semibold">Start</span> to begin. The game is locked until the stopwatch is running.
+      </div>
+    </section>
+
+    <main class="grid grid-cols-1 gap-4 md:grid-cols-5">
+      <section class="md:col-span-2">
+        <h2 class="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-600">People</h2>
+        <div id="people" class="grid grid-cols-1 gap-3"></div>
+      </section>
+      <section class="md:col-span-3">
+        <h2 class="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-600">Jobs</h2>
+        <div id="jobs" class="grid grid-cols-1 gap-3 md:grid-cols-2"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Results modal -->
+  <div id="results" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-6">
+    <div class="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-xl">
+      <h2 class="mb-4 text-2xl font-bold">Round complete</h2>
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div class="rounded-xl border p-4"><div class="text-sm text-gray-500">Accuracy</div><div id="accuracy" class="text-3xl font-extrabold">100%</div></div>
+        <div class="rounded-xl border p-4"><div class="text-sm text-gray-500">Score</div><div id="finalScore" class="text-3xl font-extrabold">0</div></div>
+        <div class="rounded-xl border p-4"><div class="text-sm text-gray-500">Time</div><div id="finalTime" class="text-3xl font-extrabold">00:00</div></div>
+      </div>
+      <button id="playAgain" class="mt-5 rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white shadow hover:bg-black/90">Play again</button>
+    </div>
+  </div>
+
+<script>
+/* === Game Data === */
+const ROLE_BANK = [
+  { id:"r1", title:"Accountant", summary:"Prepares reports, budgets, and ensures compliance.", clues:["Detail-oriented","Spreadsheets","Debits & credits"] },
+  { id:"r2", title:"Graphic Designer", summary:"Creates visuals for print and digital.", clues:["Branding","Colour sense","Layout"] },
+  { id:"r3", title:"Software Developer", summary:"Builds and tests applications.", clues:["Clean code","Debugging","Problem-solving"] },
+  { id:"r4", title:"HR Manager", summary:"Recruits, onboards, supports staff and culture.", clues:["Policies","Communication","Mediation"] },
+  { id:"r5", title:"Marketing Analyst", summary:"Turns campaign data into insights.", clues:["Data","Dashboards","A/B tests"] },
+  { id:"r6", title:"Electrician", summary:"Installs and maintains electrical systems safely.", clues:["Hands-on","Safety","Diagrams"] },
+  { id:"r7", title:"Nurse", summary:"Provides patient care and monitors health.", clues:["Compassion","Calm","Teamwork"] },
+  { id:"r8", title:"Chef", summary:"Designs menus and leads kitchen ops.", clues:["Knife skills","Timing","Food safety"] }
+];
+
+const PEOPLE_BANK = [
+  {id:"p1",name:"Cecilia"},{id:"p2",name:"Nirmal"},{id:"p3",name:"Aaron"},{id:"p4",name:"Shania"},
+  {id:"p5",name:"Sebastian"},{id:"p6",name:"Ken"},{id:"p7",name:"Lewis"},{id:"p8",name:"Shrea"},
+  {id:"p9",name:"Anmol"},{id:"p10",name:"Lakshath"},{id:"p11",name:"Kaylin"},{id:"p12",name:"Andrei"},
+  {id:"p13",name:"Harshita"},{id:"p14",name:"Tanishka"},{id:"p15",name:"Tanisha"},{id:"p16",name:"Jay"},
+  {id:"p17",name:"Simone"},{id:"p18",name:"Arie"},{id:"p19",name:"Jayvie"},{id:"p20",name:"Ria"}
+];
+
+const ROLE_MATCHES = {
+  r1:["p13","p3","p9","p1"], r2:["p17","p4","p14","p19","p10"], r3:["p12","p6","p16"],
+  r4:["p7","p15","p8"], r5:["p11"], r6:["p2","p18"], r7:["p20"], r8:["p5"]
+};
+
+/* === Game State === */
+const state={roles:shuffle(ROLE_BANK),people:shuffle(PEOPLE_BANK),placed:{},picked:null,score:0,streak:0,wrong:null,elapsed:0,running:false,popped:false};
+const totalPeople=PEOPLE_BANK.length;
+
+function shuffle(a){return a.slice().sort(()=>Math.random()-.5);}
+function timeString(s){const m=String(Math.floor(s/60)).padStart(2,"0"),sec=String(s%60).padStart(2,"0");return m+":"+sec;}
+function byId(id){return document.getElementById(id);}
+
+/* === Timer === */
+let timerRef=null;
+function startTimer(){if(state.running)return;state.running=true;tick();render();}
+function pauseTimer(){state.running=false;if(timerRef){clearTimeout(timerRef);timerRef=null;}render();}
+function resetClock(){state.elapsed=0;state.running=false;if(timerRef){clearTimeout(timerRef);timerRef=null;}render();}
+function tick(){if(!state.running||isFinished())return;timerRef=setTimeout(()=>{state.elapsed++;tick();updateHeader();},1000);}
+
+/* === Logic === */
+function isRoleLocked(roleId){const allowed=ROLE_MATCHES[roleId]||[];const arr=state.placed[roleId]||[];return arr.length>=allowed.length;}
+function isFinished(){const correctCount=Object.values(state.placed).reduce((s,arr)=>s+(arr?.length||0),0);return correctCount===totalPeople;}
+function handlePick(pid){if(!state.running)return;state.picked=(state.picked===pid?null:pid);renderPeople();updateHeader();}
+function handlePlace(rid){if(!state.running)return;if(isRoleLocked(rid))return;const pid=state.picked;if(!pid)return;
+  const allowed=ROLE_MATCHES[rid]||[],current=state.placed[rid]||[];if(current.includes(pid))return;
+  if(allowed.includes(pid)){for(const r in state.placed){state.placed[r]=state.placed[r]?.filter(x=>x!==pid)||[];}
+    current.push(pid);state.placed[rid]=current;state.people=state.people.filter(p=>p.id!==pid);state.score+=100+state.streak*10;state.streak++;state.wrong=null;}
+  else{state.score=Math.max(0,state.score-25);state.streak=0;state.wrong=rid;setTimeout(()=>{state.wrong===rid&&(state.wrong=null,renderJobs());},450);}
+  state.picked=null;render();if(isFinished()){pauseTimer();if(!state.popped&&window.confetti){window.confetti({particleCount:120,spread:70,origin:{y:.6}});state.popped=true;}showResults();}
+}
+function newRound(){Object.assign(state,{roles:shuffle(ROLE_BANK),people:shuffle(PEOPLE_BANK),placed:{},picked:null,score:0,streak:0,wrong:null,elapsed:0,running:false,popped:false});render();}
+
+/* === Rendering === */
+function pill(t){return `<span class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium">${t}</span>`;}
+function headerPill(t){return `<span class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium">${t}</span>`;}
+function updateHeader(){const correctCount=Object.values(state.placed).reduce((s,a)=>s+(a?.length||0),0);byId("header").innerHTML=`
+  <div class="flex items-center gap-3"><h1 class="text-2xl font-bold">Job Matchmaker</h1>
+  ${headerPill(state.roles.length+" roles")} ${headerPill("Matched: "+correctCount+"/"+totalPeople)}
+  ${headerPill("Score: "+state.score)} ${headerPill("Streak: "+state.streak)} ${headerPill("⏱ "+timeString(state.elapsed))}</div>
+  <div class="flex items-center gap-2">
+    <button id="startBtn" class="rounded-xl bg-black px-3 py-1.5 text-sm font-semibold text-white shadow">${state.running?"Pause":"Start"}</button>
+    <button id="resetClock" class="rounded-xl border px-3 py-1.5 text-sm font-semibold hover:bg-gray-50">Reset clock</button>
+    <button id="newRound" class="rounded-xl border px-3 py-1.5 text-sm font-semibold hover:bg-gray-50">New round</button>
+  </div>`;
+  byId("startBtn").onclick=()=>{state.running?pauseTimer():startTimer();};byId("resetClock").onclick=()=>resetClock();byId("newRound").onclick=()=>newRound();
+  byId("lockedNotice").classList.toggle("hidden",state.running);}
+function renderPeople(){const el=byId("people");el.innerHTML="";state.people.forEach(p=>{const isPicked=state.picked===p.id;
+  const btn=document.createElement("button");btn.className="group w-full rounded-2xl border bg-white p-3 text-left shadow-sm "+(isPicked?"ring-2 ring-blue-500":"");
+  btn.innerHTML=`<div class="flex items-start justify-between gap-2"><div><div class="text-sm font-semibold">${p.name}</div><div class="mt-1 text-xs text-gray-600">Click to select, then click a job.</div></div><div class="shrink-0 rounded-lg bg-gray-100 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-600">Person</div></div>`;
+  btn.onclick=()=>handlePick(p.id);el.appendChild(btn);});}
+function renderJobs(){const el=byId("jobs");el.innerHTML="";state.roles.forEach(r=>{const assigned=state.placed[r.id]||[];const isLocked=isRoleLocked(r.id);
+  const wrap=document.createElement("div");wrap.className="relative rounded-2xl border bg-white p-4 shadow-sm "+(state.wrong===r.id?"animate-shake ":"")+(isLocked?" ring-2 ring-emerald-500":"");
+  wrap.onclick=()=>handlePlace(r.id);wrap.innerHTML=`<div class="mb-1 flex items-start justify-between"><div class="text-base font-bold">${r.title}</div>
+  <div class="flex items-center gap-2">${isLocked?'<span class="rounded-md bg-emerald-100 px-2 py-1 text-[10px] font-bold text-emerald-700">Locked</span>':''}
+  <div class="shrink-0 rounded-lg bg-indigo-50 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-indigo-700">Job</div></div></div>
+  <div class="text-sm text-gray-700">${r.summary}</div><div class="mt-2 flex flex-wrap gap-1">${r.clues.map(pill).join("")}</div>
+  <div class="mt-3 rounded-xl border border-dashed bg-gray-50 p-3 text-sm text-gray-600">${assigned.length?assigned.map(pid=>'<span class="rounded bg-gray-100 px-2 py-1 text-xs">'+PEOPLE_BANK.find(x=>x.id===pid).name+'</span>').join(" "):"<div class='text-xs'>Click to place the selected person.</div>"}</div>`;
+  el.appendChild(wrap);});}
+function showResults(){byId("accuracy").textContent="100%";byId("finalScore").textContent=state.score;byId("finalTime").textContent=timeString(state.elapsed);
+  byId("results").classList.remove("hidden");byId("results").classList.add("flex");}
+byId("playAgain").onclick=()=>{byId("results").classList.add("hidden");byId("results").classList.remove("flex");newRound();};
+byId("shufflePeople").onclick=()=>{state.people=shuffle(state.people);renderPeople();};
+byId("clearSelection").onclick=()=>{state.picked=null;renderPeople();};
+function render(){updateHeader();renderPeople();renderJobs();}render();
+</script>
+</body>
+</html>
